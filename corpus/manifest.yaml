@@ -128,43 +128,56 @@
   tags: [undergraduate, cyber-security, information-technology, victoria-university, vu, australia, cn-security-department, intake-2027]
   file: "foc-prog-bit-cyber-security-vu.md"
 
+- doc_id: "foc-prog-foundation-computing"
+  title: "Foundation Programme for Bachelor's Degree (Computing) — NSBM"
+  category: programme
+  faculty: computing
+  source_url: "https://www.nsbm.ac.lk/course/foundation-programme-for-bachelors-degree/"
+  approved_by: "faculty-of-computing"
+  approved_on: "2026-12-23"
+  effective_from: "2026-12-23"
+  version: 1
+  language: en
+  tags: [foundation, pre-university, computing, after-ol, entry-pathway, intake-2027]
+  file: "foc-prog-foundation-computing.md"
+
 - doc_id: "foc-adm-entry-requirements"
-  title: "Faculty of Computing Entry Requirements & Intakes"
+  title: "Faculty of Computing Entry Requirements, Pathways & Intakes"
   category: admission
   faculty: computing
-  source_url: "https://nsbm.ac.lk/faculty-of-computing/admissions"
-  approved_by: "admissions-lead"
-  approved_on: "2026-11-30"
-  effective_from: "2026-11-30"
-  version: 2
+  source_url: "https://www.nsbm.ac.lk/faculty-of-computing/"
+  approved_by: "faculty-of-computing"
+  approved_on: "2026-12-23"
+  effective_from: "2026-12-23"
+  version: 3
   language: en
-  tags: [admissions, entry-requirements, intakes]
+  tags: [admissions, entry-requirements, intakes, pathways, loans]
   file: "foc-adm-entry-requirements.md"
 
 - doc_id: "foc-fac-labs-and-campus"
-  title: "Computing Laboratories & Campus Facilities"
+  title: "Computing Laboratories, Departments & Campus Facilities"
   category: facility
   faculty: computing
-  source_url: "https://nsbm.ac.lk/faculty-of-computing/facilities"
-  approved_by: "marketing-lead"
-  approved_on: "2026-11-30"
-  effective_from: "2026-11-30"
-  version: 1
+  source_url: "https://www.nsbm.ac.lk/faculty-of-computing/"
+  approved_by: "faculty-of-computing"
+  approved_on: "2026-12-23"
+  effective_from: "2026-12-23"
+  version: 2
   language: en
-  tags: [facilities, labs, library, campus]
+  tags: [facilities, labs, iot-lab, library, campus, student-circles, departments]
   file: "foc-fac-labs-and-campus.md"
 
 - doc_id: "foc-cnt-contact-and-location"
-  title: "Faculty of Computing Contact & Location"
+  title: "Faculty of Computing Contact, Hotline & Campus Location"
   category: contact
   faculty: computing
-  source_url: "https://nsbm.ac.lk/contact"
-  approved_by: "marketing-lead"
-  approved_on: "2026-11-30"
-  effective_from: "2026-11-30"
-  version: 1
+  source_url: "https://www.nsbm.ac.lk/contact/"
+  approved_by: "faculty-of-computing"
+  approved_on: "2026-12-23"
+  effective_from: "2026-12-23"
+  version: 2
   language: en
-  tags: [contact, location, hours]
+  tags: [contact, location, hotline, hours, admissions]
   file: "foc-cnt-contact-and-location.md"
 
 - doc_id: "foc-prog-bsc-computer-networks-ugc"
