@@ -16,3 +16,5 @@ evals/reports/*.json
 !evals/reports/.gitkeep
 qdrant_storage/
 .pytest_cache/
+
+Instructions.md

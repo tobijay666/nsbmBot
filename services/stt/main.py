@@ -4,6 +4,8 @@ import io
 import os
 import tempfile
 import wave
+from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
@@ -11,7 +13,6 @@ from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from shared.schemas import HealthResponse, SttResponse
 from shared.settings import get_settings
 
-app = FastAPI(title="NSBM Bot STT Service", version="1.0.0")
 _model: Any = None
 
 
@@ -22,6 +23,20 @@ def _get_whisper_model(model_size: str) -> Any:
 
         _model = WhisperModel(model_size, device="cpu", compute_type="int8")
     return _model
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    settings = get_settings()
+    if settings.app_env != "test":
+        try:
+            _get_whisper_model(settings.stt_model)
+        except Exception:
+            pass
+    yield
+
+
+app = FastAPI(title="NSBM Bot STT Service", version="1.0.0", lifespan=_lifespan)
 
 
 def _wav_duration_seconds(audio_bytes: bytes) -> float:
@@ -65,7 +80,8 @@ async def transcribe(
             duration_s=duration,
         )
 
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+    suffix = Path(audio.filename or "audio.wav").suffix or ".wav"
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
         tmp.write(audio_bytes)
         tmp_path = tmp.name
 

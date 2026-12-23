@@ -4,70 +4,63 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NSBM Faculty of Computing — Digital Assistant</title>
-  <link rel="icon" type="image/png" href="assets/nsbm-logo.png" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <main class="shell">
     <header class="topbar">
-      <div class="brand">
-        <div class="brand-logo">
-          <img src="assets/nsbm-logo.png" alt="NSBM Green University" width="84" height="39" />
-        </div>
-        <div>
-          <h1>Faculty of Computing</h1>
-          <p class="subtitle">Official Digital Assistant · Programmes, Admissions &amp; Labs</p>
-        </div>
+      <div>
+        <h1>NSBM Faculty of Computing</h1>
+        <p class="subtitle">Official Digital Assistant · Programmes, Admissions, Labs &amp; Contacts</p>
       </div>
-
       <div class="topbar-actions">
-        <span id="status-pill" class="status-pill checking" title="Assistant API status">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span id="status-text">Checking…</span>
-        </span>
-        <button type="button" id="new-chat-btn" class="ghost-btn" title="Start a new conversation">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          <span>New chat</span>
-        </button>
+        <label class="mode-switch" title="Switch between Chat and Virtual Face">
+          <input type="checkbox" id="mode-toggle" aria-label="Toggle Virtual Face mode" />
+          <span class="mode-slider"></span>
+          <span id="mode-label" class="mode-label">Face Mode</span>
+        </label>
+        <span class="badge">v1.0</span>
       </div>
     </header>
 
-    <section id="messages" class="messages" aria-live="polite"></section>
+    <section id="messages" class="messages" aria-live="polite">
+      <div class="msg bot">
+        <div class="bubble">
+          Welcome to the NSBM Faculty of Computing! Ask me about our computing programmes, entry requirements, facilities, or how to contact us.
+        </div>
+      </div>
+    </section>
 
-    <footer class="composer-wrap">
-      <form id="chat-form" class="composer" novalidate>
-        <input
-          id="chat-input"
-          type="text"
-          placeholder="Ask about programmes, entry requirements, labs, or contacts…"
-          maxlength="2000"
-          autocomplete="off"
-          aria-label="Ask a question"
-          required
-        />
-        <button type="button" id="voice-btn" class="icon-btn secondary" title="Record voice question" aria-label="Record voice question">
-          <svg class="mic-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="9" y="2" width="6" height="11" rx="3" />
-            <path d="M5 10a7 7 0 0 0 14 0" />
-            <line x1="12" y1="17" x2="12" y2="21" />
-            <line x1="8" y1="21" x2="16" y2="21" />
-          </svg>
-          <span id="voice-label">Mic</span>
-        </button>
-        <button type="submit" id="send-btn" class="primary-btn">
-          <span>Send</span>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="22" y1="2" x2="11" y2="13" />
-            <polygon points="22 2 15 22 11 13 2 9 22 2" />
-          </svg>
-        </button>
-      </form>
-      <p class="disclaimer">
-        Answers are grounded in the official NSBM Faculty of Computing knowledge base. Verify current fees &amp; intake dates with Admissions.
+    <section id="face-stage" class="face-stage" hidden aria-live="polite">
+      <div id="face-avatar" class="face-avatar idle">
+        <svg viewBox="0 0 200 200" class="face-svg" aria-hidden="true">
+          <circle cx="100" cy="100" r="88" class="face-head" />
+          <ellipse cx="68" cy="84" rx="10" ry="12" class="face-eye" />
+          <ellipse cx="132" cy="84" rx="10" ry="12" class="face-eye" />
+          <circle cx="66" cy="80" r="3" class="face-pupil" />
+          <circle cx="130" cy="80" r="3" class="face-pupil" />
+          <path id="face-mouth" d="M 68 128 Q 100 146 132 128" class="face-mouth" />
+        </svg>
+      </div>
+      <p id="face-status" class="face-status">Ready — Tap to Speak</p>
+      <p id="face-subtitle" class="face-subtitle">
+        Ask me anything about the NSBM Faculty of Computing using your voice.
       </p>
-    </footer>
+      <button type="button" id="face-talk-btn" class="face-talk-btn">Tap to Speak</button>
+    </section>
+
+    <form id="chat-form" class="composer">
+      <input
+        id="chat-input"
+        type="text"
+        placeholder="Ask about BSc Software Engineering, entry requirements, labs..."
+        maxlength="2000"
+        autocomplete="off"
+        required
+      />
+      <button type="button" id="voice-btn" class="secondary" title="Record voice question">Mic</button>
+      <button type="submit" id="send-btn">Send</button>
+    </form>
   </main>
   <script src="app.js"></script>
 </body>
