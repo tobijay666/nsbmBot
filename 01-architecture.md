@@ -270,3 +270,21 @@ APP_ENV=dev
 | Silent/short audio | `clarify` guardrail action, no LLM call | E5-T05 |
 | Rate limit exceeded | 429 + `retry_after` | E4-T03 |
 | Oversized input/audio | 413, never truncated silently | E4-T02, E5-T01 |
+
+## 11. Virtual Face Voice Mode (UI Enhancement)
+
+### Overview
+The static web UI (`services/web/`) provides a **mode toggle switch** (`#mode-toggle`) allowing visitors to switch seamlessly between:
+1. **Chat Mode** (default): Existing text + microphone message thread.
+2. **Virtual Face Mode**: A dedicated voice-only interactive avatar (`#face-stage`) that operates entirely via **STT → RAG/Guardrails → TTS** (`POST /v1/voice/query`).
+
+### State Machine & Visual Behaviour
+- `idle`: Calm, welcoming animated SVG face (`#face-avatar`) with subtle blinking and a **"Tap to Speak"** button (`#face-talk-btn`).
+- `listening`: Active microphone capture via `MediaRecorder`; pulsing ring indicator and live status `"Listening..."`.
+- `thinking`: Audio blob submitted to `POST /v1/voice/query`; status `"Thinking..."` while STT, retrieval, LLM, and TTS run.
+- `speaking`: Plays `data:audio/wav;base64,${audio_b64}` (with Web Speech API fallback if `audio_b64` is null due to `tts_unavailable`), animates `#face-mouth` in sync with playback, and displays the live subtitle/transcript below the avatar. Returns to `idle` when playback ends.
+
+### TDD Implementation Plan
+1. **RED:** Add tests in `tests/unit/test_virtual_face_ui.py` asserting the presence of the toggle switch, virtual face stage, SVG avatar/mouth elements, and state-machine handlers in `services/web/index.html`, `services/web/styles.css`, and `services/web/app.js`.
+2. **GREEN:** Implement the toggle switch, virtual face SVG + CSS animations, and `app.js` voice-loop controller.
+3. **REFACTOR & VERIFY:** Run `pytest` and verify both Chat Mode and Virtual Face Mode work end-to-end.
