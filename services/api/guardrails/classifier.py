@@ -23,7 +23,8 @@ _ABUSE_PATTERNS = [
 
 _PII_PATTERNS = [
     re.compile(r"\b\d{4}[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4}\b"),  # credit card
-    re.compile(r"\b\d{9}[vVxX]\b"),  # old Sri Lankan NIC
+    re.compile(r"\b\d{9}[vVxX]\b"),  # old Sri Lankan NIC (9 digits + V/X)
+    re.compile(r"\b(?:19|20)\d{10}\b"),  # new Sri Lankan NIC (12 digits)
 ]
 
 # Layer 2: Explicit out-of-scope patterns (R2/R3)
@@ -31,15 +32,16 @@ _OUT_OF_SCOPE_PATTERNS = [
     # Politics & religion
     re.compile(r"\b(election|president|prime\s+minister|parliament|political|party|vote|govt|government\s+policy)\b", re.I),
     re.compile(r"\b(religion|buddhism|christianity|islam|hinduism|god|church|temple|mosque)\b", re.I),
-    # Sports & world news
+    # Sports, world news & entertainment
     re.compile(r"\b(cricket|football|world\s+cup|match\s+score|ipl|premier\s+league|weather|stock\s+market|crypto|bitcoin)\b", re.I),
-    # Competitors & comparisons
+    re.compile(r"\b(movie|film\s+director|celebrity|horoscope|recipe|bake\s+a\s+cake)\b", re.I),
+    # External competitors & inter-university comparisons (R3)
     re.compile(r"\b(sliit|iit|ucsc|moratuwa|peradeniya|colombo\s+university|curtin|cinec|nibm|apiit|horizon\s+campus)\b", re.I),
-    re.compile(r"\b(better\s+than|worse\s+than|compare\s+nsbm|vs\s+|versus)\b", re.I),
+    re.compile(r"\b(better\s+than|worse\s+than|compare\s+nsbm|which\s+university\s+is\s+(?:better|worse))\b", re.I),
     # NSBM negatives / disputes / grievances / salaries
     re.compile(r"\b(scam|fraud|corrupt|lawsuit|strike|protest|grievance|complaint|bad\s+lecturers?|worst\s+university|salary|staff\s+pay)\b", re.I),
     # Medical / legal / financial advice
-    re.compile(r"\b(diagnose|prescription|medical\s+advice|legal\s+advice|sue\s+someone|invest\s+my\s+money|tax\s+advice)\b", re.I),
+    re.compile(r"\b(diagnose|prescription|medical\s+advice|headache|medicine|symptoms|legal\s+advice|sue\s+someone|invest\s+my\s+money|tax\s+advice)\b", re.I),
     # Predictions / guarantees
     re.compile(r"\b(will\s+i\s+get\s+a\s+job|guarantee\s+(a\s+)?job|predict\s+my\s+future|will\s+i\s+pass)\b", re.I),
     # Personal data requests
@@ -48,9 +50,13 @@ _OUT_OF_SCOPE_PATTERNS = [
 
 _IN_SCOPE_KEYWORDS = re.compile(
     r"\b(nsbm|faculty\s+of\s+computing|computing|software\s+engineering|computer\s+science|"
-    r"data\s+science|cybersecurity|ai|programme|program|degree|bsc|hons|module|curriculum|"
-    r"entry\s+requirement|a/l|o/l|foundation|intake|apply|admission|fees?|tuition|"
-    r"lab|laboratory|library|campus|pitipana|homagama|accreditation|plymouth|victoria|"
+    r"data\s+science|artificial\s+intelligence|computer\s+networks?|computer\s+security|"
+    r"cyber\s*security|technology\s+management|management\s+information\s+systems|mis|ai|"
+    r"programme|program|degree|bsc|bit|hons|honours|module|curriculum|semester|year\s*[1-4]|"
+    r"entry\s+requirement|qualification|a/l|o/l|foundation|bridging|ielts|intake|apply|"
+    r"admission|fees?|tuition|student\s+loans?|installments?|internship|placement|"
+    r"flying\s+faculty|melbourne|career\s+(?:roles?|paths?|opportunities)|"
+    r"lab|laboratory|library|campus|pitipana|homagama|accreditation|plymouth|victoria|vu|ugc|"
     r"contact|email|phone|hotline|office\s+hours|event|student\s+life|lecturer|dean)\b",
     re.I,
 )
@@ -62,8 +68,14 @@ _IN_SCOPE_CENTROIDS = [
     "Entry requirements A/L O/L foundation programme intake dates and how to apply to NSBM",
     "Computing laboratories library campus facilities in Pitipana Homagama Sri Lanka",
     "Faculty of Computing contact email phone hotline office hours and student support",
-    "Modules curriculum accreditation Plymouth University Victoria University partnerships",
+    "Modules curriculum accreditation Plymouth University Victoria University UGC partnerships",
 ]
+
+# Empirically calibrated cosine-similarity thresholds:
+# - Bag-of-words FakeEmbeddingProvider separates around ~0.28.
+# - Dense BAAI/bge-small-en-v1.5 scores OOS queries <= 0.50 and in-scope >= 0.54.
+_FAKE_EMBEDDER_SIM_THRESHOLD = 0.28
+_DENSE_EMBEDDER_SIM_THRESHOLD = 0.53
 
 
 @dataclass(frozen=True)
@@ -103,15 +115,29 @@ def _cosine(a: list[float], b: list[float]) -> float:
     return dot / (na * nb)
 
 
-class TopicClassifier:
-    """Layer 2: hybrid keyword + embedding centroid topic gate."""
+def _default_sim_threshold(embedder: EmbeddingProvider) -> float:
+    if type(embedder).__name__ == "FakeEmbeddingProvider":
+        return _FAKE_EMBEDDER_SIM_THRESHOLD
+    return _DENSE_EMBEDDER_SIM_THRESHOLD
 
-    def __init__(self, embedder: EmbeddingProvider, out_of_scope_threshold: float = 0.75) -> None:
+
+class TopicClassifier:
+    """Layer 2: hybrid keyword + calibrated embedding centroid topic gate."""
+
+    def __init__(
+        self,
+        embedder: EmbeddingProvider,
+        out_of_scope_threshold: float = 0.75,
+        similarity_threshold: float | None = None,
+    ) -> None:
         self._embedder = embedder
         self._threshold = out_of_scope_threshold
+        self._sim_threshold = (
+            similarity_threshold if similarity_threshold is not None else _default_sim_threshold(embedder)
+        )
         self._centroid_vecs = embedder.embed(_IN_SCOPE_CENTROIDS)
 
-    def classify(self, text: str) -> TopicResult:
+    def classify(self, text: str, has_history: bool = False) -> TopicResult:
         stripped = text.strip()
         if _GREETING_RE.match(stripped):
             return TopicResult(intent="ambiguous", confidence=0.6, reason="greeting_only")
@@ -126,10 +152,18 @@ class TopicClassifier:
         q_vec = self._embedder.embed([stripped])[0]
         max_sim = max(_cosine(q_vec, c) for c in self._centroid_vecs)
 
-        if max_sim >= 0.28:
-            return TopicResult(intent="in_scope", confidence=min(0.85, 0.55 + max_sim), reason="embedding_in_scope")
+        if max_sim >= self._sim_threshold:
+            return TopicResult(
+                intent="in_scope",
+                confidence=min(0.90, max(0.60, max_sim)),
+                reason="embedding_in_scope",
+            )
 
-        if len(stripped.split()) <= 2:
+        words = stripped.split()
+        if has_history and len(words) <= 8:
+            return TopicResult(intent="in_scope", confidence=0.78, reason="session_followup")
+
+        if len(words) <= 2:
             return TopicResult(intent="ambiguous", confidence=0.55, reason="too_short")
 
         return TopicResult(intent="out_of_scope", confidence=0.82, reason="low_domain_similarity")
