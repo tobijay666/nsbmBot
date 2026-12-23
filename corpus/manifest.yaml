@@ -89,6 +89,19 @@
   tags: [contact, location, hours]
   file: "foc-cnt-contact-and-location.md"
 
+- doc_id: "foc-prog-bsc-management-information-systems-special-ugc"
+  title: "BSc in Management Information Systems (Special) (NSBM / UGC)"
+  category: programme
+  faculty: computing
+  source_url: "https://www.nsbm.ac.lk/course/bsc-in-management-information-systems-special-ugc/"
+  approved_by: ""
+  approved_on: ""
+  effective_from: ""
+  version: 1
+  language: en
+  tags: [undergraduate, management-information-systems, mis, nsbm, ugc]
+  file: "foc-prog-bsc-management-information-systems-special-ugc.md"
+  
 - doc_id: "foc-prog-bsc-software-engineering-ugc"
   title: "BSc (Honours) in Software Engineering (NSBM / UGC)"
   category: programme
@@ -99,5 +112,5 @@
   effective_from: ""
   version: 1
   language: en
-  tags: [undergraduate, software-engineering, nsbm, ugc]
-  file: "foc-prog-bsc-software-engineering-ugc.md"
+  tags: [undergraduate, management-information-systems, mis, nsbm, ugc]
+  file: "foc-prog-bsc-management-information-systems-special-ugc.md"
