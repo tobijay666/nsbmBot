@@ -167,6 +167,18 @@
   tags: [contact, location, hours]
   file: "foc-cnt-contact-and-location.md"
 
+- doc_id: "foc-prog-bsc-computer-networks-ugc"
+  title: "BSc (Honours) in Computer Networks (NSBM / UGC)"
+  category: programme
+  faculty: computing
+  source_url: "https://www.nsbm.ac.lk/course/bsc-honours-in-computer-networks-ugc/"
+  approved_by: ""
+  approved_on: ""
+  effective_from: ""
+  version: 1
+  language: en
+  tags: [undergraduate, computer-networks, nsbm, ugc]
+  file: "foc-prog-bsc-computer-networks-ugc.md"
 - doc_id: "foc-prog-bsc-data-science-ugc"
   title: "BSc (Honors) in Data Science (NSBM / UGC)"
   category: programme
