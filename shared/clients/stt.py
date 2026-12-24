@@ -1,10 +1,25 @@
 """STT service protocol and HTTP client."""
 
+from pathlib import Path
 from typing import Protocol
 
 import httpx
 
 from shared.schemas import SttResponse
+
+_AUDIO_MIME_TYPES: dict[str, str] = {
+    ".wav": "audio/wav",
+    ".webm": "audio/webm",
+    ".ogg": "audio/ogg",
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".mp4": "audio/mp4",
+}
+
+
+def infer_audio_mime(filename: str) -> str:
+    """Infer MIME content-type from an uploaded audio filename."""
+    return _AUDIO_MIME_TYPES.get(Path(filename).suffix.lower(), "application/octet-stream")
 
 
 class SttClient(Protocol):
@@ -30,7 +45,8 @@ class HttpSttClient:
         filename: str = "audio.wav",
         language: str | None = "en",
     ) -> SttResponse:
-        files = {"audio": (filename, audio_bytes, "audio/wav")}
+        mime = infer_audio_mime(filename)
+        files = {"audio": (filename, audio_bytes, mime)}
         data = {"language": language} if language else {}
         async with httpx.AsyncClient(timeout=self._timeout) as client:
             resp = await client.post(

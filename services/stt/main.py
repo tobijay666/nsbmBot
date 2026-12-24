@@ -1,18 +1,20 @@
 """faster-whisper Speech-to-Text microservice (:8100)."""
 
 import io
+import logging
 import os
 import tempfile
 import wave
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 
 from shared.schemas import HealthResponse, SttResponse
 from shared.settings import get_settings
 
+logger = logging.getLogger(__name__)
 _model: Any = None
 
 
@@ -31,8 +33,9 @@ async def _lifespan(_app: FastAPI):
     if settings.app_env != "test":
         try:
             _get_whisper_model(settings.stt_model)
-        except Exception:
-            pass
+            logger.info("Preloaded WhisperModel('%s') successfully.", settings.stt_model)
+        except Exception as exc:
+            logger.warning("Could not preload WhisperModel('%s') at startup: %s", settings.stt_model, exc)
     yield
 
 
@@ -56,9 +59,9 @@ async def health() -> HealthResponse:
 
 @app.post("/v1/stt", response_model=SttResponse)
 async def transcribe(
-    audio: UploadFile = File(...),
-    language: str | None = Form(default="en"),
-    x_internal_key: str | None = Header(default=None),
+    audio: Annotated[UploadFile, File(...)],
+    language: Annotated[str | None, Form()] = "en",
+    x_internal_key: Annotated[str | None, Header()] = None,
 ) -> SttResponse:
     settings = get_settings()
     if x_internal_key != settings.internal_api_key:
@@ -80,21 +83,38 @@ async def transcribe(
             duration_s=duration,
         )
 
-    suffix = Path(audio.filename or "audio.wav").suffix or ".wav"
+    suffix = Path(audio.filename or "audio.wav").suffix.lower() or ".wav"
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
         tmp.write(audio_bytes)
         tmp_path = tmp.name
 
     try:
-        model = _get_whisper_model(settings.stt_model)
+        try:
+            model = _get_whisper_model(settings.stt_model)
+        except ModuleNotFoundError as exc:
+            logger.error("faster-whisper is not installed: %s", exc)
+            raise HTTPException(
+                status_code=503,
+                detail="STT engine not installed. Run: pip install '.[stt]'",
+            ) from exc
+
         segments, info = model.transcribe(tmp_path, language=language or "en")
+        decoded_duration = float(getattr(info, "duration", duration) or duration)
+        if decoded_duration > settings.max_audio_seconds:
+            raise HTTPException(status_code=413, detail="Audio duration exceeds limit")
+
         text = " ".join(seg.text.strip() for seg in segments).strip()
         return SttResponse(
             transcript=text,
             confidence=0.9 if text else 0.0,
             language=getattr(info, "language", language or "en"),
-            duration_s=getattr(info, "duration", duration),
+            duration_s=decoded_duration,
         )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("STT transcription failed for %s: %s", audio.filename, exc)
+        raise HTTPException(status_code=500, detail=f"STT transcription failed: {exc}") from exc
     finally:
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
