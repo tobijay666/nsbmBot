@@ -16,6 +16,22 @@ _MULTI_PATHWAY_RE = re.compile(
     r"plymouth\s+and\s+ugc|ugc\s+and\s+plymouth|plymouth\s+and\s+vu|vu\s+and\s+plymouth)\b",
     re.I,
 )
+_VS_SPLIT_RE = re.compile(r"\b(?:vs\.?|versus)\b", re.I)
+_COMPARE_LEAD_RE = re.compile(
+    r"^(?:please\s+|can\s+you\s+|could\s+you\s+|tell\s+me\s+)?"
+    r"(?:what\s+(?:is|are)\s+the\s+)?(?:differences?\s+between|compare)\s+",
+    re.I,
+)
+_COMPARE_AND_RE = re.compile(
+    r"(?:differences?\s+between|compare)\s+(.+?)\s+and\s+(.+)",
+    re.I,
+)
+_PATHWAY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("plymouth", re.compile(r"\b(?:university\s+of\s+)?plymouth(?:\s*\(?uk\)?)?\b", re.I)),
+    ("ugc", re.compile(r"\b(?:nsbm\s*/\s*)?ugc(?:\s+approved)?\b", re.I)),
+    ("vu", re.compile(r"\b(?:victoria\s+university(?:\s*\(?australia\)?)?|vu)\b", re.I)),
+)
+_PATHWAY_BOOST = 0.04
 
 
 @dataclass(frozen=True)
@@ -36,17 +52,152 @@ class RetrievedChunk:
         )
 
 
+def _matched_pathways(text: str) -> list[str]:
+    return [name for name, pat in _PATHWAY_PATTERNS if pat.search(text)]
+
+
+def _strip_pathways(text: str) -> str:
+    cleaned = text
+    for _, pat in _PATHWAY_PATTERNS:
+        cleaned = pat.sub(" ", cleaned)
+    cleaned = re.sub(r"\b(?:the|a|an|degree|degrees|programme|programmes|program|programs|course|courses|at|nsbm|in|of|for)\b", " ", cleaned, flags=re.I)
+    cleaned = re.sub(r"[^a-zA-Z0-9\s]+", " ", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _clean_subquery(part: str) -> str:
+    cleaned = part.strip(" \t\r\n?!.,;:-")
+    cleaned = re.sub(r"^(?:the|both)\s+", "", cleaned, flags=re.I)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _propagate_shared_subject(sides: list[str]) -> list[str]:
+    """Turn ['Plymouth', 'UGC Data Science'] into ['Plymouth Data Science', 'UGC Data Science']."""
+    subjects = [_strip_pathways(s) for s in sides]
+    non_empty_subjects = [subj for subj in subjects if len(subj) >= 2]
+    if not non_empty_subjects:
+        return sides
+    shared = non_empty_subjects[-1]
+    result: list[str] = []
+    for side, subj in zip(sides, subjects, strict=True):
+        if not subj and _matched_pathways(side):
+            result.append(f"{side} {shared}".strip())
+        else:
+            result.append(side)
+    return result
+
+
+def decompose_comparison_queries(query: str) -> list[str]:
+    """Split explicit comparison/multi-pathway queries into focused per-side sub-queries."""
+    raw = query.strip().rstrip("?!.")
+    if not raw:
+        return [query]
+
+    sides: list[str] = []
+    if _VS_SPLIT_RE.search(raw):
+        body = _COMPARE_LEAD_RE.sub("", raw).strip()
+        sides = [_clean_subquery(p) for p in _VS_SPLIT_RE.split(body) if _clean_subquery(p)]
+    else:
+        m = _COMPARE_AND_RE.search(raw)
+        if m:
+            sides = [_clean_subquery(m.group(1)), _clean_subquery(m.group(2))]
+
+    if len(sides) >= 2:
+        sides = _propagate_shared_subject(sides)
+    else:
+        pathways = _matched_pathways(raw)
+        if len(pathways) >= 2:
+            body = _COMPARE_LEAD_RE.sub("", raw).strip()
+            built: list[str] = []
+            for target in pathways:
+                sub = body
+                for other, pat in _PATHWAY_PATTERNS:
+                    if other != target:
+                        sub = pat.sub(" ", sub)
+                sub = re.sub(r"\b(?:vs\.?|versus|and|or|both|compare|between)\b", " ", sub, flags=re.I)
+                sub = _clean_subquery(sub)
+                if sub:
+                    built.append(sub)
+            sides = built
+
+    unique: list[str] = []
+    seen: set[str] = set()
+    for s in sides:
+        key = s.lower()
+        if len(key) >= 2 and key not in seen:
+            seen.add(key)
+            unique.append(s)
+    return unique if len(unique) >= 2 else [query]
+
+
+def _rerank_for_single_pathway(query: str, chunks: list[RetrievedChunk]) -> list[RetrievedChunk]:
+    """Prefer matching awarding-body docs when a query explicitly names one pathway."""
+    pathways = _matched_pathways(query)
+    if len(pathways) != 1 or not chunks:
+        return chunks
+    suffix = f"-{pathways[0]}"
+    return sorted(
+        chunks,
+        key=lambda c: (c.score + (_PATHWAY_BOOST if c.doc_id.endswith(suffix) else 0.0), c.score),
+        reverse=True,
+    )
+
+
+def _merge_subquery_results(
+    per_query_chunks: list[list[RetrievedChunk]],
+    top_k: int = 6,
+    max_per_doc: int = 3,
+) -> list[RetrievedChunk]:
+    """Round-robin merge per-side retrieval lists so every comparison side is represented."""
+    if not per_query_chunks:
+        return []
+    per_doc_cap = min(max_per_doc, max(2, top_k // max(1, len(per_query_chunks))))
+    selected: list[RetrievedChunk] = []
+    seen_chunks: set[str] = set()
+    doc_counts: dict[str, int] = {}
+    cursors = [0] * len(per_query_chunks)
+
+    while len(selected) < top_k:
+        progressed = False
+        for idx, bucket in enumerate(per_query_chunks):
+            while cursors[idx] < len(bucket):
+                ch = bucket[cursors[idx]]
+                cursors[idx] += 1
+                if ch.chunk_id in seen_chunks:
+                    continue
+                if doc_counts.get(ch.doc_id, 0) >= per_doc_cap:
+                    continue
+                selected.append(ch)
+                seen_chunks.add(ch.chunk_id)
+                doc_counts[ch.doc_id] = doc_counts.get(ch.doc_id, 0) + 1
+                progressed = True
+                break
+            if len(selected) >= top_k:
+                break
+        if not progressed:
+            break
+
+    if len(selected) < top_k:
+        for bucket in per_query_chunks:
+            for ch in bucket:
+                if len(selected) >= top_k:
+                    break
+                if ch.chunk_id in seen_chunks:
+                    continue
+                if doc_counts.get(ch.doc_id, 0) >= max_per_doc:
+                    continue
+                selected.append(ch)
+                seen_chunks.add(ch.chunk_id)
+                doc_counts[ch.doc_id] = doc_counts.get(ch.doc_id, 0) + 1
+
+    return selected
+
+
 def is_multi_pathway_query(query: str) -> bool:
     """Detect explicit comparison or multi-pathway queries that need balanced doc coverage."""
     if _MULTI_PATHWAY_RE.search(query):
         return True
-    q_low = query.lower()
-    partners = sum(
-        1
-        for pat in (r"\bplymouth\b", r"\bugc\b", r"\b(?:victoria\s+university|vu)\b")
-        if re.search(pat, q_low)
-    )
-    return partners >= 2
+    return len(_matched_pathways(query)) >= 2
 
 
 def diversify_chunks(
@@ -133,13 +284,12 @@ class QdrantRetriever:
         except Exception:
             return False
 
-    async def retrieve(
+    def _query_vector(
         self,
-        query: str,
-        top_k: int = 6,
-        score_threshold: float = 0.35,
+        vector: list[float],
+        limit: int,
+        score_threshold: float,
     ) -> list[RetrievedChunk]:
-        vector = self._embedder.embed([query])[0]
         flt = qm.Filter(
             must=[
                 qm.FieldCondition(
@@ -148,12 +298,11 @@ class QdrantRetriever:
                 )
             ]
         )
-        candidate_limit = max(top_k * 3, 18)
         res = self._client.query_points(
             collection_name=self._collection,
             query=vector,
             query_filter=flt,
-            limit=candidate_limit,
+            limit=limit,
             score_threshold=score_threshold,
             with_payload=True,
         )
@@ -170,6 +319,37 @@ class QdrantRetriever:
                     source_url=payload.get("source_url"),
                 )
             )
+        return chunks
+
+    async def retrieve(
+        self,
+        query: str,
+        top_k: int = 6,
+        score_threshold: float = 0.35,
+    ) -> list[RetrievedChunk]:
+        sub_queries = decompose_comparison_queries(query)
+        vectors = self._embedder.embed(sub_queries)
+
+        if len(sub_queries) >= 2:
+            per_side_limit = max(top_k * 2, 12)
+            per_query_chunks = [
+                _rerank_for_single_pathway(
+                    sq,
+                    self._query_vector(vec, limit=per_side_limit, score_threshold=score_threshold),
+                )
+                for sq, vec in zip(sub_queries, vectors, strict=True)
+            ]
+            return _merge_subquery_results(
+                per_query_chunks,
+                top_k=top_k,
+                max_per_doc=self._max_chunks_per_doc,
+            )
+
+        candidate_limit = max(top_k * 3, 18)
+        chunks = _rerank_for_single_pathway(
+            query,
+            self._query_vector(vectors[0], limit=candidate_limit, score_threshold=score_threshold),
+        )
         return diversify_chunks(
             chunks,
             top_k=top_k,
@@ -209,17 +389,12 @@ class InMemoryRetriever:
     async def ping(self) -> bool:
         return self.healthy
 
-    async def retrieve(
+    def _score_vector(
         self,
-        query: str,
-        top_k: int = 6,
-        score_threshold: float = 0.35,
+        q_vec: list[float],
+        limit: int,
+        score_threshold: float,
     ) -> list[RetrievedChunk]:
-        if not self.healthy:
-            raise ConnectionError("Simulated Qdrant outage")
-        if not self._items:
-            return []
-        q_vec = self._embedder.embed([query])[0]
         scored: list[RetrievedChunk] = []
         for chunk, vec in self._items:
             sim = _cosine(q_vec, vec)
@@ -235,8 +410,44 @@ class InMemoryRetriever:
                     )
                 )
         scored.sort(key=lambda c: c.score, reverse=True)
+        return scored[:limit]
+
+    async def retrieve(
+        self,
+        query: str,
+        top_k: int = 6,
+        score_threshold: float = 0.35,
+    ) -> list[RetrievedChunk]:
+        if not self.healthy:
+            raise ConnectionError("Simulated Qdrant outage")
+        if not self._items:
+            return []
+
+        sub_queries = decompose_comparison_queries(query)
+        vectors = self._embedder.embed(sub_queries)
+
+        if len(sub_queries) >= 2:
+            per_side_limit = max(top_k * 2, 12)
+            per_query_chunks = [
+                _rerank_for_single_pathway(
+                    sq,
+                    self._score_vector(vec, limit=per_side_limit, score_threshold=score_threshold),
+                )
+                for sq, vec in zip(sub_queries, vectors, strict=True)
+            ]
+            return _merge_subquery_results(
+                per_query_chunks,
+                top_k=top_k,
+                max_per_doc=self._max_chunks_per_doc,
+            )
+
+        candidate_limit = max(top_k * 3, 18)
+        scored = _rerank_for_single_pathway(
+            query,
+            self._score_vector(vectors[0], limit=candidate_limit, score_threshold=score_threshold),
+        )
         return diversify_chunks(
-            scored[: max(top_k * 3, 18)],
+            scored,
             top_k=top_k,
             max_per_doc=self._max_chunks_per_doc,
             force_diverse=is_multi_pathway_query(query),

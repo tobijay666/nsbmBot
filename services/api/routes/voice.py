@@ -1,25 +1,29 @@
 """Voice query route (/v1/voice/query) — orchestrates STT -> Chat -> TTS."""
 
 import base64
+import logging
 import time
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, File, Form, Request, UploadFile
+import httpx
+from fastapi import APIRouter, File, Form, Request, Response, UploadFile
 
 from prompts.templates import CLARIFY_AUDIO_TEMPLATE
 from services.api.obs.metrics import VOICE_REQUESTS
 from shared.errors import AppError
-from shared.schemas import GuardrailInfo, LatencyBreakdown, VoiceResponse
+from shared.schemas import GuardrailInfo, LatencyBreakdown, TtsRequest, VoiceResponse
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1", tags=["voice"])
 
 
 @router.post("/voice/query", response_model=VoiceResponse)
 async def voice_query(
     request: Request,
-    audio: UploadFile = File(...),
-    session_id: str | None = Form(default=None),
-    channel: str = Form(default="kiosk"),
+    audio: Annotated[UploadFile, File(...)],
+    session_id: Annotated[str | None, Form()] = None,
+    channel: Annotated[str, Form()] = "kiosk",
 ) -> VoiceResponse:
     container = request.app.state.container
     client_ip = request.client.host if request.client else "unknown"
@@ -51,7 +55,23 @@ async def voice_query(
             filename=audio.filename or "audio.wav",
             language="en",
         )
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 413:
+            VOICE_REQUESTS.labels(status="audio_too_large").inc()
+            raise AppError(
+                status_code=413,
+                code="audio_too_large",
+                message="Audio exceeds maximum allowed size or duration.",
+            ) from exc
+        logger.warning("STT HTTP error (%s): %s", exc.response.status_code, exc)
+        VOICE_REQUESTS.labels(status="stt_unavailable").inc()
+        raise AppError(
+            status_code=503,
+            code="stt_unavailable",
+            message="Speech-to-text service is currently unavailable. Please use text chat.",
+        ) from exc
     except Exception as exc:
+        logger.warning("STT service call failed: %s", exc)
         VOICE_REQUESTS.labels(status="stt_unavailable").inc()
         raise AppError(
             status_code=503,
@@ -92,7 +112,8 @@ async def voice_query(
             voice=container.settings.tts_voice,
         )
         audio_b64 = base64.b64encode(wav_bytes).decode("ascii")
-    except Exception:
+    except Exception as exc:
+        logger.warning("TTS synthesis degraded: %s", exc)
         tts_error = "tts_unavailable"
 
     total_ms = (time.perf_counter() - t_start) * 1000.0
@@ -105,3 +126,33 @@ async def voice_query(
         tts_error=tts_error,
         latency_ms=LatencyBreakdown(stt=round(stt_ms, 2), total=round(total_ms, 2)),
     )
+
+
+@router.post("/voice/tts")
+async def voice_tts(body: TtsRequest, request: Request) -> Response:
+    """Synthesize spoken WAV audio for a text reply via the backend TTS service."""
+    container = request.app.state.container
+    client_ip = request.client.host if request.client else "unknown"
+    allowed, retry_after = container.rate_limiter.check(client_ip)
+    if not allowed:
+        raise AppError(
+            status_code=429,
+            code="rate_limit_exceeded",
+            message="Rate limit exceeded. Please retry shortly.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    try:
+        wav_bytes = await container.tts_client.synthesize(
+            text=body.text,
+            voice=body.voice or container.settings.tts_voice,
+        )
+    except Exception as exc:
+        logger.warning("TTS synthesis failed: %s", exc)
+        raise AppError(
+            status_code=503,
+            code="tts_unavailable",
+            message="Text-to-speech service is currently unavailable.",
+        ) from exc
+
+    return Response(content=wav_bytes, media_type="audio/wav")
