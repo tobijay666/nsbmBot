@@ -51,8 +51,10 @@ let recTimer = null;
 let recSeconds = 0;
 let isBusy = false;
 let activeAudio = null;
+let activeAudioUrl = null;
 let activeAudioBtn = null;
 let activeFaceCallback = null;
+let speechTimer = null;
 
 function setStatus(state, label) {
   if (!statusPill || !statusText) return;
@@ -97,7 +99,11 @@ function setBusy(busy) {
   }
 }
 
-function stopActiveAudio() {
+function stopPlaybackOnly() {
+  if (speechTimer) {
+    clearTimeout(speechTimer);
+    speechTimer = null;
+  }
   if (activeAudio) {
     activeAudio.onended = null;
     activeAudio.onerror = null;
@@ -105,11 +111,20 @@ function stopActiveAudio() {
     activeAudio.currentTime = 0;
     activeAudio = null;
   }
+  if (activeAudioUrl) {
+    URL.revokeObjectURL(activeAudioUrl);
+    activeAudioUrl = null;
+  }
   if ("speechSynthesis" in window) {
     window.speechSynthesis.cancel();
   }
+}
+
+function stopActiveAudio() {
+  stopPlaybackOnly();
   if (activeAudioBtn) {
     activeAudioBtn.classList.remove("playing");
+    activeAudioBtn.disabled = false;
     activeAudioBtn.textContent = "Play audio";
     activeAudioBtn = null;
   }
@@ -140,7 +155,9 @@ function isSafeUrl(url) {
 
 function cleanCitationNoise(text) {
   return String(text || "")
+    .replace(/\s*\(\s*\[(?:doc_id|foc-[a-z0-9-]+)\](?:\s*,\s*\[(?:doc_id|foc-[a-z0-9-]+)\])*\s*\)/gi, "")
     .replace(/\s*\[(?:doc_id|foc-[a-z0-9-]+)\]/gi, "")
+    .replace(/\s*\(\s*\)/g, "")
     .replace(/[ \t]+([.,;:!?])/g, "$1")
     .trim();
 }
@@ -325,21 +342,25 @@ function buildSourceChips(container, citations, includeLabel = true) {
 
 /* ---------- Browser Audio Utilities (WAV Encoding & Silent-WAV Detection) ---------- */
 
+function wavBytesHasAudio(bytes) {
+  if (!bytes || bytes.length <= 44) return false;
+  const stride = Math.max(2, Math.floor((bytes.length - 44) / 2000));
+  for (let i = 44; i + 1 < bytes.length; i += stride) {
+    const sample = (bytes[i + 1] << 8) | bytes[i];
+    const signed = sample >= 0x8000 ? sample - 0x10000 : sample;
+    if (Math.abs(signed) > 32) return true;
+  }
+  return false;
+}
+
 function wavHasAudio(audioB64) {
   if (!audioB64 || typeof audioB64 !== "string") return false;
   try {
     const binary = atob(audioB64);
     if (binary.length <= 44) return false;
-    // Check PCM bytes after the standard 44-byte WAV header for any non-zero amplitude
-    const stride = Math.max(2, Math.floor((binary.length - 44) / 2000));
-    for (let i = 44; i + 1 < binary.length; i += stride) {
-      const lo = binary.charCodeAt(i);
-      const hi = binary.charCodeAt(i + 1);
-      const sample = (hi << 8) | lo;
-      const signed = sample >= 0x8000 ? sample - 0x10000 : sample;
-      if (Math.abs(signed) > 32) return true;
-    }
-    return false;
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return wavBytesHasAudio(bytes);
   } catch {
     return false;
   }
@@ -406,46 +427,77 @@ async function convertBlobToWav(blob) {
   }
 }
 
-function playVoiceReply(data, onEnd) {
-  stopActiveAudio();
+function speakViaBrowserSynth(text, finish) {
+  const spoken = cleanTextForSpeech(text || "");
+  if (!("speechSynthesis" in window) || !spoken) {
+    finish();
+    return;
+  }
+  // Delay slightly after speechSynthesis.cancel() so Chromium/Safari don't drop the utterance
+  speechTimer = setTimeout(() => {
+    speechTimer = null;
+    const utter = new SpeechSynthesisUtterance(spoken);
+    utter.lang = "en-US";
+    if (faceStopAudioBtn && modeToggle?.checked) faceStopAudioBtn.hidden = false;
+    utter.onend = () => finish();
+    utter.onerror = () => finish();
+    window.speechSynthesis.speak(utter);
+  }, 60);
+}
+
+function playAudioSource(src, isObjectUrl, fallbackText, finish) {
+  const audio = new Audio(src);
+  activeAudio = audio;
+  if (isObjectUrl) activeAudioUrl = src;
+  if (faceStopAudioBtn && modeToggle?.checked) faceStopAudioBtn.hidden = false;
+  const cleanupUrl = () => {
+    if (isObjectUrl && activeAudioUrl === src) {
+      URL.revokeObjectURL(src);
+      activeAudioUrl = null;
+    }
+  };
+  audio.onended = () => {
+    activeAudio = null;
+    cleanupUrl();
+    finish();
+  };
+  audio.onerror = () => {
+    activeAudio = null;
+    cleanupUrl();
+    speakViaBrowserSynth(fallbackText, finish);
+  };
+  audio.play().catch(() => {
+    activeAudio = null;
+    cleanupUrl();
+    speakViaBrowserSynth(fallbackText, finish);
+  });
+}
+
+function playVoiceReply(data, onEnd, preserveBtn = false) {
+  if (preserveBtn) {
+    stopPlaybackOnly();
+  } else {
+    stopActiveAudio();
+  }
   const finish = () => {
     activeFaceCallback = null;
     if (faceStopAudioBtn) faceStopAudioBtn.hidden = true;
     onEnd?.();
   };
+  activeFaceCallback = onEnd || null;
+
+  if (data.audio_blob instanceof Blob) {
+    const objUrl = URL.createObjectURL(data.audio_blob);
+    playAudioSource(objUrl, true, data.reply || "", finish);
+    return;
+  }
 
   if (data.audio_b64 && wavHasAudio(data.audio_b64)) {
-    const audio = new Audio(`data:audio/wav;base64,${data.audio_b64}`);
-    activeAudio = audio;
-    activeFaceCallback = onEnd || null;
-    if (faceStopAudioBtn && modeToggle?.checked) faceStopAudioBtn.hidden = false;
-    audio.onended = () => {
-      activeAudio = null;
-      finish();
-    };
-    audio.onerror = () => {
-      activeAudio = null;
-      finish();
-    };
-    audio.play().catch(() => {
-      activeAudio = null;
-      finish();
-    });
+    playAudioSource(`data:audio/wav;base64,${data.audio_b64}`, false, data.reply || "", finish);
     return;
   }
 
-  const spoken = cleanTextForSpeech(data.reply || "");
-  if ("speechSynthesis" in window && spoken) {
-    const utter = new SpeechSynthesisUtterance(spoken);
-    utter.lang = "en-US";
-    activeFaceCallback = onEnd || null;
-    if (faceStopAudioBtn && modeToggle?.checked) faceStopAudioBtn.hidden = false;
-    utter.onend = () => finish();
-    utter.onerror = () => finish();
-    window.speechSynthesis.speak(utter);
-    return;
-  }
-  finish();
+  speakViaBrowserSynth(data.reply || "", finish);
 }
 
 /* ---------- Virtual Face Mode State Machine ---------- */
@@ -505,7 +557,7 @@ function createAudioButton(data) {
   btn.className = "meta-btn";
   btn.textContent = "Play audio";
 
-  btn.addEventListener("click", () => {
+  btn.addEventListener("click", async () => {
     if (activeAudioBtn === btn) {
       stopActiveAudio();
       return;
@@ -513,14 +565,42 @@ function createAudioButton(data) {
     stopActiveAudio();
     activeAudioBtn = btn;
     btn.classList.add("playing");
-    btn.textContent = "Stop audio";
-    playVoiceReply(data, () => {
+
+    const resetBtn = () => {
       if (activeAudioBtn === btn) {
         btn.classList.remove("playing");
+        btn.disabled = false;
         btn.textContent = "Play audio";
         activeAudioBtn = null;
       }
-    });
+    };
+
+    if (!data.audio_b64 && !data.audio_blob && data.reply) {
+      btn.textContent = "Loading…";
+      btn.disabled = true;
+      try {
+        await healthReady;
+        const resp = await fetch(endpoint("/v1/voice/tts"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: data.reply }),
+        });
+        if (resp.ok) {
+          const buf = await resp.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          if (wavBytesHasAudio(bytes)) {
+            data.audio_blob = new Blob([bytes], { type: "audio/wav" });
+          }
+        }
+      } catch {
+        // Fall back cleanly to browser SpeechSynthesis
+      }
+      if (activeAudioBtn !== btn) return;
+      btn.disabled = false;
+    }
+
+    btn.textContent = "Stop audio";
+    playVoiceReply(data, resetBtn, true);
   });
 
   return btn;
@@ -555,7 +635,7 @@ function appendMessage(role, text, options = {}) {
       meta.appendChild(tag);
     }
 
-    if (audioB64 || (!isError && "speechSynthesis" in window)) {
+    if (audioB64 || !isError) {
       meta.appendChild(createAudioButton({ audio_b64: audioB64, reply: text }));
     }
 

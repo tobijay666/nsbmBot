@@ -7,12 +7,12 @@ import uuid
 from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi import APIRouter, File, Form, Request, Response, UploadFile
 
 from prompts.templates import CLARIFY_AUDIO_TEMPLATE
 from services.api.obs.metrics import VOICE_REQUESTS
 from shared.errors import AppError
-from shared.schemas import GuardrailInfo, LatencyBreakdown, VoiceResponse
+from shared.schemas import GuardrailInfo, LatencyBreakdown, TtsRequest, VoiceResponse
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1", tags=["voice"])
@@ -126,3 +126,33 @@ async def voice_query(
         tts_error=tts_error,
         latency_ms=LatencyBreakdown(stt=round(stt_ms, 2), total=round(total_ms, 2)),
     )
+
+
+@router.post("/voice/tts")
+async def voice_tts(body: TtsRequest, request: Request) -> Response:
+    """Synthesize spoken WAV audio for a text reply via the backend TTS service."""
+    container = request.app.state.container
+    client_ip = request.client.host if request.client else "unknown"
+    allowed, retry_after = container.rate_limiter.check(client_ip)
+    if not allowed:
+        raise AppError(
+            status_code=429,
+            code="rate_limit_exceeded",
+            message="Rate limit exceeded. Please retry shortly.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+    try:
+        wav_bytes = await container.tts_client.synthesize(
+            text=body.text,
+            voice=body.voice or container.settings.tts_voice,
+        )
+    except Exception as exc:
+        logger.warning("TTS synthesis failed: %s", exc)
+        raise AppError(
+            status_code=503,
+            code="tts_unavailable",
+            message="Text-to-speech service is currently unavailable.",
+        ) from exc
+
+    return Response(content=wav_bytes, media_type="audio/wav")

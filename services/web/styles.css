@@ -533,14 +533,14 @@ a.source-chip:hover {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 28px 20px;
+  padding: 24px 20px 36px;
   background: radial-gradient(circle at 50% 18%, #e4f5ec 0%, #f7fbf9 55%, #ffffff 100%);
 }
 
 .face-stage-inner {
   width: 100%;
   max-width: 580px;
+  margin: auto 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -675,6 +675,26 @@ a.source-chip:hover {
   line-height: 1.5;
   max-height: 180px;
   overflow-y: auto;
+}
+
+.face-subtitle h4,
+.face-subtitle ul,
+.face-subtitle ol {
+  text-align: left;
+  margin: 6px 0;
+}
+
+.face-subtitle ul,
+.face-subtitle ol {
+  padding-left: 20px;
+}
+
+.face-subtitle p {
+  margin: 0 0 6px;
+}
+
+.face-subtitle p:last-child {
+  margin-bottom: 0;
 }
 
 .face-sources {

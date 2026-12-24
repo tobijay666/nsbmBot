@@ -33,9 +33,16 @@ def _silent_wav(duration_s: float = 0.25, sample_rate: int = 16000) -> bytes:
 
 def _clean_for_speech(text: str) -> str:
     """Strip Markdown syntax, citation tags, and raw URLs before speech synthesis."""
-    cleaned = re.sub(r"\s*\[(?:doc_id|foc-[a-z0-9-]+)\]", "", text, flags=re.I)
+    cleaned = re.sub(
+        r"\s*\(\s*\[(?:doc_id|foc-[a-z0-9-]+)\](?:\s*,\s*\[(?:doc_id|foc-[a-z0-9-]+)\])*\s*\)",
+        "",
+        text,
+        flags=re.I,
+    )
+    cleaned = re.sub(r"\s*\[(?:doc_id|foc-[a-z0-9-]+)\]", "", cleaned, flags=re.I)
     cleaned = re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)", r"\1", cleaned)
     cleaned = re.sub(r"https?://\S+", "the official NSBM website", cleaned)
+    cleaned = re.sub(r"\s*\(\s*\)", "", cleaned)
     cleaned = re.sub(r"^#{1,6}\s+", "", cleaned, flags=re.M)
     cleaned = re.sub(r"[*_`]+", "", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
