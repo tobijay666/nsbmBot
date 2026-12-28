@@ -613,22 +613,7 @@ a.source-chip:hover {
   stroke-width: 6;
   stroke-linecap: round;
   transform-origin: 110px 144px;
-  transition: opacity 0.08s ease;
-}
-
-.face-mouth-open {
-  transition: opacity 0.08s ease;
-}
-
-.face-mouth-cavity {
-  fill: var(--primary-dark);
-  stroke: var(--primary-dark);
-  stroke-width: 2.5;
-}
-
-.face-mouth-tongue {
-  fill: #24b482;
-  opacity: 0.72;
+  transition: transform 0.08s ease;
 }
 
 .face-avatar {
@@ -658,12 +643,16 @@ a.source-chip:hover {
 
 .face-avatar.speaking {
   box-shadow:
-    0 0 0 calc(10px + var(--voice-level, 0) * 10px) rgba(11, 110, 79, 0.2),
-    0 0 0 calc(20px + var(--voice-level, 0) * 18px) rgba(24, 169, 120, 0.09);
+    0 0 0 calc(10px + var(--voice-level, 0) * 14px) rgba(11, 110, 79, 0.22),
+    0 0 0 calc(20px + var(--voice-level, 0) * 24px) rgba(24, 169, 120, 0.1);
+}
+
+.face-avatar.speaking.lipsync-active .face-mouth {
+  transform: scaleY(calc(1 + var(--voice-level, 0) * 0.28));
 }
 
 .face-avatar.speaking:not(.lipsync-active) .face-mouth {
-  animation: talk 0.26s infinite alternate ease-in-out;
+  animation: talk 0.28s infinite alternate ease-in-out;
 }
 
 .face-status {

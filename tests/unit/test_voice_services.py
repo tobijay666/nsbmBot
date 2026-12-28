@@ -16,7 +16,7 @@ from services.api.retrieval.retriever import (
     decompose_comparison_queries,
 )
 from services.stt.main import _decode_wav_to_float32
-from services.tts.main import _clean_for_speech, _silent_wav, _wav_has_audio
+from services.tts.main import _clean_for_speech, _resolve_edge_voice, _silent_wav, _wav_has_audio
 from shared.clients.stt import infer_audio_mime
 from tests.conftest import FakeTtsClient
 
@@ -53,6 +53,10 @@ def test_tts_clean_for_speech_and_wav_detection() -> None:
     # Synthetic tone WAV must be detected as real audio
     tone_wav = _make_pcm_wav([8000, -8000] * 50)
     assert _wav_has_audio(tone_wav) is True
+
+    # Neural voice resolution maps Piper names to default AvaNeural and preserves explicit Neural voices
+    assert _resolve_edge_voice("en_US-amy-medium") == "en-US-AvaNeural"
+    assert _resolve_edge_voice("en-GB-SoniaNeural") == "en-GB-SoniaNeural"
 
 
 @pytest.mark.unit

@@ -17,7 +17,6 @@ def test_html_contains_mode_toggle_and_virtual_face_stage() -> None:
     assert 'id="face-status"' in html
     assert 'id="face-talk-btn"' in html
     assert 'id="face-subtitle"' in html
-    assert 'id="face-mouth-open"' in html
     assert 'id="face-starters"' in html
 
 

@@ -13,10 +13,6 @@ const statusText = document.getElementById("status-text");
 const modeToggle = document.getElementById("mode-toggle");
 const faceStage = document.getElementById("face-stage");
 const faceAvatar = document.getElementById("face-avatar");
-const faceMouth = document.getElementById("face-mouth");
-const faceMouthOpen = document.getElementById("face-mouth-open");
-const faceMouthCavity = document.getElementById("face-mouth-cavity");
-const faceMouthTongue = document.getElementById("face-mouth-tongue");
 const faceStatus = document.getElementById("face-status");
 const faceTranscript = document.getElementById("face-transcript");
 const faceSubtitle = document.getElementById("face-subtitle");
@@ -145,26 +141,6 @@ function applyLipSyncFrame(rawLevel) {
   const level = Math.min(1, Math.max(0, Number(rawLevel) || 0));
   if (faceAvatar) {
     faceAvatar.style.setProperty("--voice-level", level.toFixed(3));
-  }
-  if (!faceMouth || !faceMouthOpen || !faceMouthCavity) return;
-
-  if (level < 0.06) {
-    faceMouth.setAttribute("d", "M 78 140 Q 110 160 142 140");
-    faceMouth.setAttribute("opacity", "1");
-    faceMouthOpen.setAttribute("opacity", "0");
-    return;
-  }
-
-  const smileCurve = (152 + level * 6).toFixed(1);
-  faceMouth.setAttribute("d", `M 82 140 Q 110 ${smileCurve} 138 140`);
-  faceMouth.setAttribute("opacity", "0.25");
-  faceMouthOpen.setAttribute("opacity", "1");
-  faceMouthCavity.setAttribute("rx", (16 + level * 9).toFixed(1));
-  faceMouthCavity.setAttribute("ry", (3.5 + level * 15.5).toFixed(1));
-  if (faceMouthTongue) {
-    faceMouthTongue.setAttribute("cy", (148 + level * 7).toFixed(1));
-    faceMouthTongue.setAttribute("rx", (9 + level * 6).toFixed(1));
-    faceMouthTongue.setAttribute("ry", (2 + level * 4.5).toFixed(1));
   }
 }
 

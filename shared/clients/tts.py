@@ -12,7 +12,7 @@ class TtsClient(Protocol):
 class HttpTtsClient:
     """Async HTTP client for the Piper TTS microservice."""
 
-    def __init__(self, base_url: str, internal_api_key: str, timeout_s: float = 15.0) -> None:
+    def __init__(self, base_url: str, internal_api_key: str, timeout_s: float = 35.0) -> None:
         self._base_url = base_url.rstrip("/")
         self._headers = {"X-Internal-Key": internal_api_key}
         self._timeout = timeout_s
