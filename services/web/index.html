@@ -73,8 +73,12 @@
             <!-- Soft cheeks -->
             <ellipse cx="56" cy="118" rx="11" ry="6" class="face-cheek" />
             <ellipse cx="164" cy="118" rx="11" ry="6" class="face-cheek" />
-            <!-- Animated mouth -->
+            <!-- Animated mouth (closed smile + real-time lip-sync vocal opening) -->
             <path id="face-mouth" d="M 78 140 Q 110 160 142 140" class="face-mouth" />
+            <g id="face-mouth-open" class="face-mouth-open" opacity="0">
+              <ellipse id="face-mouth-cavity" cx="110" cy="147" rx="18" ry="4" class="face-mouth-cavity" />
+              <ellipse id="face-mouth-tongue" cx="110" cy="151" rx="11" ry="2.5" class="face-mouth-tongue" />
+            </g>
           </svg>
         </div>
 
@@ -83,7 +87,7 @@
         <div class="face-card">
           <p id="face-transcript" class="face-transcript" hidden></p>
           <div id="face-subtitle" class="face-subtitle">
-            Ask me anything about the NSBM Faculty of Computing using your voice.
+            Ask me anything about the NSBM Faculty of Computing using your voice or tap a quick question below.
           </div>
           <div id="face-sources" class="face-sources" hidden></div>
         </div>
@@ -101,6 +105,11 @@
           <button type="button" id="face-stop-audio-btn" class="face-secondary-btn" hidden>
             Stop Audio
           </button>
+        </div>
+
+        <div class="face-starters-wrap">
+          <span class="face-starters-label">Or tap a quick question</span>
+          <div id="face-starters" class="face-starters" role="group" aria-label="Quick kiosk questions"></div>
         </div>
       </div>
     </section>

@@ -17,6 +17,8 @@ def test_html_contains_mode_toggle_and_virtual_face_stage() -> None:
     assert 'id="face-status"' in html
     assert 'id="face-talk-btn"' in html
     assert 'id="face-subtitle"' in html
+    assert 'id="face-mouth-open"' in html
+    assert 'id="face-starters"' in html
 
 
 @pytest.mark.unit
@@ -26,6 +28,8 @@ def test_css_defines_face_states_and_toggle_styles() -> None:
     assert ".face-avatar.listening" in css
     assert ".face-avatar.thinking" in css
     assert ".face-avatar.speaking" in css
+    assert ".face-starter-pill" in css
+    assert ".lipsync-active" in css
 
 
 @pytest.mark.unit
@@ -38,3 +42,7 @@ def test_js_implements_mode_toggle_and_face_state_machine() -> None:
     assert "speaking" in js
     assert "listening" in js
     assert "thinking" in js
+    assert "attachAudioLipSync" in js
+    assert "computeVoiceLevel" in js
+    assert "askFacePrompt" in js
+    assert "scheduleKioskIdleReset" in js

@@ -13,6 +13,10 @@ const statusText = document.getElementById("status-text");
 const modeToggle = document.getElementById("mode-toggle");
 const faceStage = document.getElementById("face-stage");
 const faceAvatar = document.getElementById("face-avatar");
+const faceMouth = document.getElementById("face-mouth");
+const faceMouthOpen = document.getElementById("face-mouth-open");
+const faceMouthCavity = document.getElementById("face-mouth-cavity");
+const faceMouthTongue = document.getElementById("face-mouth-tongue");
 const faceStatus = document.getElementById("face-status");
 const faceTranscript = document.getElementById("face-transcript");
 const faceSubtitle = document.getElementById("face-subtitle");
@@ -20,6 +24,7 @@ const faceSources = document.getElementById("face-sources");
 const faceTalkBtn = document.getElementById("face-talk-btn");
 const faceTalkLabel = document.getElementById("face-talk-label");
 const faceStopAudioBtn = document.getElementById("face-stop-audio-btn");
+const faceStarters = document.getElementById("face-starters");
 
 // Smart API base resolution: prefers same-origin /v1 proxy (Docker/Nginx/production)
 // and automatically falls back to http://127.0.0.1:8000 for local startup.sh runs.
@@ -43,6 +48,18 @@ const STARTER_PROMPTS = [
   "Where is NSBM located and what is the admissions hotline?",
 ];
 
+const FACE_STARTER_PILLS = [
+  { label: "Plymouth AI modules", prompt: "What modules are in Plymouth BSc Artificial Intelligence?" },
+  { label: "Plymouth vs UGC Data Science", prompt: "Compare Plymouth Data Science vs UGC Data Science" },
+  { label: "Entry requirements", prompt: "Entry requirements for Faculty of Computing degrees" },
+  { label: "Campus & hotline", prompt: "Where is NSBM located and what is the admissions hotline?" },
+];
+
+const KIOSK_IDLE_MS =
+  typeof window.NSBM_KIOSK_IDLE_MS === "number" && window.NSBM_KIOSK_IDLE_MS > 0
+    ? window.NSBM_KIOSK_IDLE_MS
+    : 90000;
+
 let sessionId = null;
 let mediaRecorder = null;
 let mediaStream = null;
@@ -55,6 +72,13 @@ let activeAudioUrl = null;
 let activeAudioBtn = null;
 let activeFaceCallback = null;
 let speechTimer = null;
+let lipSyncAudioCtx = null;
+let lipSyncRaf = null;
+let lipSyncSource = null;
+let lipSyncAnalyser = null;
+let lipSyncSmooth = 0;
+let kioskIdleTimer = null;
+let faceHasConversation = false;
 
 function setStatus(state, label) {
   if (!statusPill || !statusText) return;
@@ -97,9 +121,147 @@ function setBusy(busy) {
   if (faceTalkBtn && (!mediaRecorder || mediaRecorder.state !== "recording")) {
     faceTalkBtn.disabled = busy;
   }
+  if (faceStarters) {
+    faceStarters.querySelectorAll("button").forEach((btn) => {
+      btn.disabled = busy;
+    });
+  }
+}
+
+/* ---------- Real-Time Web Audio API Lip-Sync & Kiosk Idle Reset ---------- */
+
+function computeVoiceLevel(timeDomainBytes) {
+  if (!timeDomainBytes || timeDomainBytes.length === 0) return 0;
+  let sumSq = 0;
+  for (let i = 0; i < timeDomainBytes.length; i += 1) {
+    const centered = (timeDomainBytes[i] - 128) / 128;
+    sumSq += centered * centered;
+  }
+  const rms = Math.sqrt(sumSq / timeDomainBytes.length);
+  return Math.min(1, Math.max(0, (rms - 0.015) * 4.8));
+}
+
+function applyLipSyncFrame(rawLevel) {
+  const level = Math.min(1, Math.max(0, Number(rawLevel) || 0));
+  if (faceAvatar) {
+    faceAvatar.style.setProperty("--voice-level", level.toFixed(3));
+  }
+  if (!faceMouth || !faceMouthOpen || !faceMouthCavity) return;
+
+  if (level < 0.06) {
+    faceMouth.setAttribute("d", "M 78 140 Q 110 160 142 140");
+    faceMouth.setAttribute("opacity", "1");
+    faceMouthOpen.setAttribute("opacity", "0");
+    return;
+  }
+
+  const smileCurve = (152 + level * 6).toFixed(1);
+  faceMouth.setAttribute("d", `M 82 140 Q 110 ${smileCurve} 138 140`);
+  faceMouth.setAttribute("opacity", "0.25");
+  faceMouthOpen.setAttribute("opacity", "1");
+  faceMouthCavity.setAttribute("rx", (16 + level * 9).toFixed(1));
+  faceMouthCavity.setAttribute("ry", (3.5 + level * 15.5).toFixed(1));
+  if (faceMouthTongue) {
+    faceMouthTongue.setAttribute("cy", (148 + level * 7).toFixed(1));
+    faceMouthTongue.setAttribute("rx", (9 + level * 6).toFixed(1));
+    faceMouthTongue.setAttribute("ry", (2 + level * 4.5).toFixed(1));
+  }
+}
+
+function stopLipSync() {
+  if (lipSyncRaf) {
+    cancelAnimationFrame(lipSyncRaf);
+    lipSyncRaf = null;
+  }
+  if (lipSyncSource) {
+    try {
+      lipSyncSource.disconnect();
+    } catch {
+      // Ignore disconnect errors on already-closed nodes
+    }
+    lipSyncSource = null;
+  }
+  if (lipSyncAnalyser) {
+    try {
+      lipSyncAnalyser.disconnect();
+    } catch {
+      // Ignore disconnect errors
+    }
+    lipSyncAnalyser = null;
+  }
+  lipSyncSmooth = 0;
+  if (faceAvatar) {
+    faceAvatar.classList.remove("lipsync-active");
+  }
+  applyLipSyncFrame(0);
+}
+
+function attachAudioLipSync(audio) {
+  stopLipSync();
+  if (!modeToggle?.checked || !faceAvatar) return;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx || typeof requestAnimationFrame !== "function") return;
+
+  try {
+    if (!lipSyncAudioCtx || lipSyncAudioCtx.state === "closed") {
+      lipSyncAudioCtx = new AudioCtx();
+    }
+    if (lipSyncAudioCtx.state === "suspended") {
+      lipSyncAudioCtx.resume().catch(() => {});
+    }
+    const source = lipSyncAudioCtx.createMediaElementSource(audio);
+    const analyser = lipSyncAudioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    analyser.smoothingTimeConstant = 0.45;
+    source.connect(analyser);
+    analyser.connect(lipSyncAudioCtx.destination);
+
+    lipSyncSource = source;
+    lipSyncAnalyser = analyser;
+    faceAvatar.classList.add("lipsync-active");
+
+    const samples = new Uint8Array(analyser.fftSize);
+    const tick = () => {
+      if (!lipSyncAnalyser || activeAudio !== audio) {
+        stopLipSync();
+        return;
+      }
+      lipSyncAnalyser.getByteTimeDomainData(samples);
+      const target = computeVoiceLevel(samples);
+      lipSyncSmooth = lipSyncSmooth * 0.45 + target * 0.55;
+      applyLipSyncFrame(lipSyncSmooth);
+      lipSyncRaf = requestAnimationFrame(tick);
+    };
+    lipSyncRaf = requestAnimationFrame(tick);
+  } catch {
+    stopLipSync();
+  }
+}
+
+function clearKioskIdleTimer() {
+  if (kioskIdleTimer) {
+    clearTimeout(kioskIdleTimer);
+    kioskIdleTimer = null;
+  }
+}
+
+function scheduleKioskIdleReset() {
+  clearKioskIdleTimer();
+  if (!modeToggle?.checked || !faceHasConversation || isBusy || activeAudio || speechTimer) {
+    return;
+  }
+  kioskIdleTimer = setTimeout(() => {
+    kioskIdleTimer = null;
+    if (!modeToggle?.checked || isBusy || activeAudio || speechTimer) return;
+    sessionId = null;
+    stopActiveAudio();
+    renderWelcome();
+    resetFaceStage("Ready for next visitor — Tap to Speak");
+  }, KIOSK_IDLE_MS);
 }
 
 function stopPlaybackOnly() {
+  stopLipSync();
   if (speechTimer) {
     clearTimeout(speechTimer);
     speechTimer = null;
@@ -450,7 +612,9 @@ function playAudioSource(src, isObjectUrl, fallbackText, finish) {
   activeAudio = audio;
   if (isObjectUrl) activeAudioUrl = src;
   if (faceStopAudioBtn && modeToggle?.checked) faceStopAudioBtn.hidden = false;
+  attachAudioLipSync(audio);
   const cleanupUrl = () => {
+    stopLipSync();
     if (isObjectUrl && activeAudioUrl === src) {
       URL.revokeObjectURL(src);
       activeAudioUrl = null;
@@ -516,14 +680,17 @@ function setFaceState(state, statusLabel) {
   }
 }
 
-function resetFaceStage() {
-  setFaceState("idle", "Ready — Tap to Speak");
+function resetFaceStage(statusLabel = "Ready — Tap to Speak") {
+  clearKioskIdleTimer();
+  stopLipSync();
+  faceHasConversation = false;
+  setFaceState("idle", statusLabel);
   if (faceTranscript) {
     faceTranscript.textContent = "";
     faceTranscript.hidden = true;
   }
   if (faceSubtitle) {
-    faceSubtitle.textContent = "Ask me anything about the NSBM Faculty of Computing using your voice.";
+    faceSubtitle.textContent = "Ask me anything about the NSBM Faculty of Computing using your voice or tap a quick question below.";
   }
   if (faceSources) {
     faceSources.innerHTML = "";
@@ -531,6 +698,120 @@ function resetFaceStage() {
   }
   if (faceStopAudioBtn) {
     faceStopAudioBtn.hidden = true;
+  }
+}
+
+function renderFaceStarters() {
+  if (!faceStarters) return;
+  faceStarters.innerHTML = "";
+  for (const item of FACE_STARTER_PILLS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "face-starter-pill";
+    btn.textContent = item.label;
+    btn.addEventListener("click", () => {
+      if (isBusy) return;
+      askFacePrompt(item.prompt);
+    });
+    faceStarters.appendChild(btn);
+  }
+}
+
+function presentFaceReply(data, spokenTranscript) {
+  faceHasConversation = true;
+  if (faceTranscript) {
+    if (spokenTranscript) {
+      faceTranscript.textContent = `You asked: “${spokenTranscript}”`;
+      faceTranscript.hidden = false;
+    } else {
+      faceTranscript.hidden = true;
+    }
+  }
+  if (faceSubtitle) {
+    faceSubtitle.innerHTML = renderMarkdown(data.reply || "");
+  }
+  if (faceSources) {
+    faceSources.innerHTML = "";
+    const count = buildSourceChips(faceSources, data.citations || [], false);
+    faceSources.hidden = count === 0;
+  }
+  setFaceState("speaking", "Speaking…");
+  playVoiceReply(data, () => {
+    setFaceState("idle", "Ready — Tap to Speak");
+    scheduleKioskIdleReset();
+  });
+}
+
+async function fetchTtsAudioBlob(text) {
+  if (!text) return null;
+  try {
+    const resp = await fetch(endpoint("/v1/voice/tts"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    });
+    if (!resp.ok) return null;
+    const buf = await resp.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    if (wavBytesHasAudio(bytes)) {
+      return new Blob([bytes], { type: "audio/wav" });
+    }
+  } catch {
+    // Gracefully fall back to browser speech synthesis
+  }
+  return null;
+}
+
+async function askFacePrompt(prompt) {
+  const trimmed = prompt.trim();
+  if (!trimmed || isBusy) return;
+
+  clearKioskIdleTimer();
+  stopActiveAudio();
+  faceHasConversation = true;
+  if (faceTranscript) {
+    faceTranscript.textContent = `You asked: “${trimmed}”`;
+    faceTranscript.hidden = false;
+  }
+  if (faceSources) {
+    faceSources.innerHTML = "";
+    faceSources.hidden = true;
+  }
+  setFaceState("thinking", "Thinking…");
+  setBusy(true);
+
+  try {
+    await healthReady;
+    const resp = await fetch(endpoint("/v1/chat"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: trimmed, session_id: sessionId, channel: "kiosk" }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      if (faceSubtitle) {
+        faceSubtitle.textContent = data?.error?.message || "Something went wrong. Please try again.";
+      }
+      setFaceState("idle", "Ready — Tap to Speak");
+      scheduleKioskIdleReset();
+      return;
+    }
+
+    setStatus("online", "Online");
+    sessionId = data.session_id || sessionId;
+    const audioBlob = await fetchTtsAudioBlob(data.reply || "");
+    setBusy(false);
+    presentFaceReply({ ...data, audio_blob: audioBlob }, trimmed);
+  } catch {
+    setStatus("offline", "Offline");
+    if (faceSubtitle) {
+      faceSubtitle.textContent = "Unable to reach the assistant API right now. Please check that the backend is running.";
+    }
+    setBusy(false);
+    setFaceState("idle", "Ready — Tap to Speak");
+    scheduleKioskIdleReset();
+  } finally {
+    setBusy(false);
   }
 }
 
@@ -832,6 +1113,7 @@ async function sendChatMessage(message) {
 
 if (modeToggle) {
   modeToggle.addEventListener("change", () => {
+    clearKioskIdleTimer();
     stopActiveAudio();
     const faceMode = modeToggle.checked;
     messagesEl.hidden = faceMode;
@@ -840,8 +1122,17 @@ if (modeToggle) {
     faceStage.hidden = !faceMode;
     if (faceMode) {
       setFaceState("idle", "Ready — Tap to Speak");
+      scheduleKioskIdleReset();
     } else {
       inputEl.focus();
+    }
+  });
+}
+
+if (faceStage) {
+  faceStage.addEventListener("pointerdown", () => {
+    if (modeToggle?.checked && faceHasConversation && !isBusy && !activeAudio) {
+      scheduleKioskIdleReset();
     }
   });
 }
@@ -864,6 +1155,7 @@ if (faceStopAudioBtn) {
   faceStopAudioBtn.addEventListener("click", () => {
     stopActiveAudio();
     setFaceState("idle", "Ready — Tap to Speak");
+    scheduleKioskIdleReset();
   });
 }
 
@@ -907,43 +1199,29 @@ voiceBtn.addEventListener("click", () => {
 
 if (faceTalkBtn) {
   faceTalkBtn.addEventListener("click", () => {
+    clearKioskIdleTimer();
     toggleVoiceCapture({
       onListening: () => {
+        clearKioskIdleTimer();
         setFaceState("listening", "Listening… (0:00)");
       },
       onTick: (ts) => {
         if (faceStatus) faceStatus.textContent = `Listening… (${ts})`;
       },
       onThinking: () => {
+        clearKioskIdleTimer();
         setFaceState("thinking", "Thinking…");
       },
       onResult: (data) => {
-        if (faceTranscript) {
-          if (data.transcript) {
-            faceTranscript.textContent = `You asked: “${data.transcript}”`;
-            faceTranscript.hidden = false;
-          } else {
-            faceTranscript.hidden = true;
-          }
-        }
-        if (faceSubtitle) {
-          faceSubtitle.innerHTML = renderMarkdown(data.reply || "");
-        }
-        if (faceSources) {
-          faceSources.innerHTML = "";
-          const count = buildSourceChips(faceSources, data.citations || [], false);
-          faceSources.hidden = count === 0;
-        }
-        setFaceState("speaking", "Speaking…");
-        playVoiceReply(data, () => {
-          setFaceState("idle", "Ready — Tap to Speak");
-        });
+        presentFaceReply(data, data.transcript || "");
       },
       onError: (msg) => {
+        faceHasConversation = true;
         if (faceSubtitle) {
           faceSubtitle.textContent = msg;
         }
         setFaceState("idle", "Ready — Tap to Speak");
+        scheduleKioskIdleReset();
       },
     });
   });
@@ -951,5 +1229,6 @@ if (faceTalkBtn) {
 
 /* ---------- Boot ---------- */
 renderWelcome();
+renderFaceStarters();
 const healthReady = checkApiHealth();
 inputEl.focus();
