@@ -1,6 +1,6 @@
 """In-memory ingest job state tracker."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from shared.schemas import IngestJob
 
@@ -38,7 +38,7 @@ class IngestJobStore:
             data["chunks_upserted"] = chunks_upserted
         if error is not None:
             data["error"] = error
-        data["updated_at"] = datetime.now(timezone.utc)
+        data["updated_at"] = datetime.now(UTC)
         updated = IngestJob.model_validate(data)
         self._jobs[job_id] = updated
         return updated

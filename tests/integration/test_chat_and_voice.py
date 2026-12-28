@@ -3,7 +3,12 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from prompts.templates import ACK_OUT_OF_SCOPE_TEMPLATE, CLARIFY_AUDIO_TEMPLATE, DEGRADED_TEMPLATE, NO_EVIDENCE_TEMPLATE
+from prompts.templates import (
+    ACK_OUT_OF_SCOPE_TEMPLATE,
+    CLARIFY_AUDIO_TEMPLATE,
+    DEGRADED_TEMPLATE,
+    NO_EVIDENCE_TEMPLATE,
+)
 from services.api.deps import AppContainer
 from services.api.llm.fake import FakeLLMProvider
 from services.api.retrieval.retriever import InMemoryRetriever

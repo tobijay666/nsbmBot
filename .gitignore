@@ -15,6 +15,7 @@ build/
 evals/reports/*.json
 !evals/reports/.gitkeep
 qdrant_storage/
-.pytest_cache/
+.idea/
+.DS_Store
 
 Instructions.md

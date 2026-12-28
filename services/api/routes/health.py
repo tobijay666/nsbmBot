@@ -1,5 +1,7 @@
 """Health, readiness, and Prometheus metrics routes."""
 
+from typing import Literal
+
 import httpx
 from fastapi import APIRouter, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
@@ -30,7 +32,7 @@ async def ready(request: Request) -> ReadyResponse:
     stt_ok = await _ping_http(container.settings.stt_url)
     tts_ok = await _ping_http(container.settings.tts_url)
     checks = {"qdrant": qdrant_ok, "stt": stt_ok, "tts": tts_ok}
-    status = "ready" if qdrant_ok else "degraded"
+    status: Literal["ready", "degraded"] = "ready" if all(checks.values()) else "degraded"
     return ReadyResponse(status=status, checks=checks)
 
 
