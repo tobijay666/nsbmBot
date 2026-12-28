@@ -28,9 +28,13 @@ async def test_replay_mode_auto_seeds_corpus() -> None:
     chunks = await container.retriever.retrieve("BSc Software Engineering NSBM", top_k=4, score_threshold=0.05)
     assert len(chunks) >= 1
 
-    res = await container.router.handle_chat("Tell me about BSc Software Engineering at NSBM", session_id="s-replay")
-    assert res.guardrail.intent == "in_scope"
-    assert len(res.citations) >= 1
+    for q in (
+        "Tell me about BSc Software Engineering at NSBM",
+        "Where is NSBM located and what is the admissions hotline?",
+    ):
+        res = await container.router.handle_chat(q, session_id="s-replay")
+        assert res.guardrail.intent == "in_scope"
+        assert len(res.citations) >= 1
 
 
 @pytest.mark.unit

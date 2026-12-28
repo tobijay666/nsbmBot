@@ -121,13 +121,18 @@ def build_container(settings: Settings) -> AppContainer:
         embedder=embedder,
         out_of_scope_threshold=settings.topic_gate_threshold,
     )
+    score_threshold = (
+        min(settings.retrieval_score_threshold, 0.15)
+        if isinstance(embedder, FakeEmbeddingProvider)
+        else settings.retrieval_score_threshold
+    )
     router = GuardrailRouter(
         classifier=classifier,
         retriever=retriever,
         llm=llm,
         sessions=sessions,
         top_k=settings.retrieval_top_k,
-        score_threshold=settings.retrieval_score_threshold,
+        score_threshold=score_threshold,
     )
     return AppContainer(
         settings=settings,
