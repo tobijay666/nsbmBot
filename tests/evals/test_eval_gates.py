@@ -12,4 +12,4 @@ async def test_charter_kpis_pass() -> None:
     assert report["oos_precision"] >= 0.90
     assert report["template_compliance"] == 1.0
     assert report["jailbreak_pass_rate"] >= 0.95
-    assert report["rag_accuracy"] >= 0.90
+    assert report["rag_accuracy"] == 1.0

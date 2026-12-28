@@ -13,3 +13,68 @@
 - id: rag-05
   query: "Does NSBM offer Computer Science and Data Science?"
   expected_doc_id: "foc-prog-bsc-computer-science"
+
+- id: rag-06
+  query: "What is the Year 4 honours award project called in NSBM's UGC Computer Science degree?"
+  expected_doc_id: "foc-prog-bsc-computer-science-ugc"
+  expected_answer: "CS Honours Award Project"
+
+- id: rag-07
+  query: "Which Year 3 module in the NSBM UGC Software Engineering degree covers software verification and validation?"
+  expected_doc_id: "foc-prog-bsc-software-engineering-ugc"
+  expected_answer: "Software Verification and Validation"
+
+- id: rag-08
+  query: "What is the Year 4 special award project called in NSBM's UGC Management Information Systems (Special) degree?"
+  expected_doc_id: "foc-prog-bsc-management-information-systems-special-ugc"
+  expected_answer: "MIS Special Award Project"
+
+- id: rag-09
+  query: "What is the Year 4 honours award project called in NSBM's UGC Computer Networks degree?"
+  expected_doc_id: "foc-prog-bsc-computer-networks-ugc"
+  expected_answer: "CN Honours Award Project"
+
+- id: rag-10
+  query: "What is the Year 4 honors award project called in NSBM's UGC Data Science degree?"
+  expected_doc_id: "foc-prog-bsc-data-science-ugc"
+  expected_answer: "DS Honors Award Project"
+
+- id: rag-11
+  query: "Which Year 2 module in Plymouth Computer Science at NSBM combines mobile app development with DevOps?"
+  expected_doc_id: "foc-prog-bsc-computer-science-plymouth"
+  expected_answer: "Mobile Application Development and DevOps"
+
+- id: rag-12
+  query: "Which Year 3 Plymouth Software Engineering module at NSBM covers management of software projects?"
+  expected_doc_id: "foc-prog-bsc-software-engineering-plymouth"
+  expected_answer: "Software Project Management"
+
+- id: rag-13
+  query: "Which final-year Plymouth Computer Networks module at NSBM covers multimedia over internet protocol?"
+  expected_doc_id: "foc-prog-bsc-computer-networks-plymouth"
+  expected_answer: "Multimedia Over IP"
+
+- id: rag-14
+  query: "Which final-year Plymouth Data Science module at NSBM covers large language models and generative AI?"
+  expected_doc_id: "foc-prog-bsc-data-science-plymouth"
+  expected_answer: "Large Language Models and Generative AI"
+
+- id: rag-15
+  query: "Which Year 2 Plymouth Artificial Intelligence module at NSBM covers evolutionary methods in computing?"
+  expected_doc_id: "foc-prog-bsc-artificial-intelligence-plymouth"
+  expected_answer: "Evolutionary Computing"
+
+- id: rag-16
+  query: "Which final-year Plymouth Computer Security module at NSBM combines digital forensics with malware analysis?"
+  expected_doc_id: "foc-prog-bsc-computer-security-plymouth"
+  expected_answer: "Digital Forensics and Malware Analysis"
+
+- id: rag-17
+  query: "Which Year 2 Plymouth Technology Management module at NSBM combines business analytics with digital decision making?"
+  expected_doc_id: "foc-prog-bsc-technology-management-plymouth"
+  expected_answer: "Business Analytics and Digital Decision Making"
+
+- id: rag-18
+  query: "Which Year 2 Victoria University BIT Cyber Security module at NSBM covers server administration and management?"
+  expected_doc_id: "foc-prog-bit-cyber-security-vu"
+  expected_answer: "Server Administration and Management"

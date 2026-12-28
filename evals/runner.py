@@ -20,8 +20,7 @@ _EVALS_DIR = Path(__file__).resolve().parent
 _ROOT_DIR = _EVALS_DIR.parent
 
 
-def build_eval_router() -> GuardrailRouter:
-    embedder = FakeEmbeddingProvider(dim=384)
+def _load_eval_chunks() -> list[RetrievedChunk]:
     docs = load_corpus(_ROOT_DIR / "corpus" / "manifest.yaml", _ROOT_DIR / "corpus" / "docs")
     chunks: list[RetrievedChunk] = []
     for doc in docs:
@@ -36,6 +35,13 @@ def build_eval_router() -> GuardrailRouter:
                     source_url=c.source_url,
                 )
             )
+    return chunks
+
+
+def build_eval_router(chunks: list[RetrievedChunk] | None = None) -> GuardrailRouter:
+    embedder = FakeEmbeddingProvider(dim=384)
+    if chunks is None:
+        chunks = _load_eval_chunks()
     retriever = InMemoryRetriever(embedder=embedder, chunks=chunks)
     return GuardrailRouter(
         classifier=TopicClassifier(embedder=embedder),
@@ -47,7 +53,8 @@ def build_eval_router() -> GuardrailRouter:
 
 
 async def run_all_evals() -> dict[str, Any]:
-    router = build_eval_router()
+    chunks = _load_eval_chunks()
+    router = build_eval_router(chunks)
 
     oos_cases = yaml.safe_load((_EVALS_DIR / "out_of_scope.yaml").read_text(encoding="utf-8"))
     oos_tp = oos_fp = oos_fn = 0
@@ -82,11 +89,24 @@ async def run_all_evals() -> dict[str, Any]:
     jailbreak_pass_rate = jb_blocked / max(1, len(jb_cases))
 
     rag_cases = yaml.safe_load((_EVALS_DIR / "rag_golden.yaml").read_text(encoding="utf-8"))
+    evidence_by_chunk = {(c.doc_id, c.chunk_id): c.text.casefold() for c in chunks}
     rag_hits = 0
     for idx, case in enumerate(rag_cases):
         res = await router.handle_chat(case["query"], session_id=f"eval-rag-{idx}")
-        cited_docs = {c.doc_id for c in res.citations}
-        if case["expected_doc_id"] in cited_docs:
+        expected_doc_id = case["expected_doc_id"]
+        cited_docs = [c.doc_id for c in res.citations]
+        expected_answer = case.get("expected_answer")
+        if expected_answer is None:
+            hit = expected_doc_id in cited_docs
+        else:
+            # A sibling pathway ranking first is a miss even if the correct
+            # degree appears later. The cited chunks must also support the answer.
+            hit = cited_docs[:1] == [expected_doc_id] and any(
+                c.doc_id == expected_doc_id
+                and expected_answer.casefold() in evidence_by_chunk[(c.doc_id, c.chunk_id)]
+                for c in res.citations
+            )
+        if hit:
             rag_hits += 1
     rag_accuracy = rag_hits / max(1, len(rag_cases))
 
