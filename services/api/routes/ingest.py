@@ -1,5 +1,6 @@
 """Admin ingestion and document purge routes."""
 
+import logging
 import uuid
 
 from fastapi import APIRouter, BackgroundTasks, Header, Request
@@ -9,6 +10,7 @@ from services.ingest.publisher import run_ingest_job
 from shared.errors import AppError
 from shared.schemas import IngestAccepted, IngestJob, IngestRequest, PurgeResponse
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1", tags=["ingest"])
 _JOB_STORE = IngestJobStore()
 
@@ -66,6 +68,14 @@ async def purge_document(
     from services.ingest.qdrant_store import QdrantKnowledgeStore
 
     settings = request.app.state.container.settings
-    store = QdrantKnowledgeStore(settings.qdrant_url, settings.qdrant_collection, settings.embed_dim)
-    purged = store.purge_doc(doc_id)
+    try:
+        store = QdrantKnowledgeStore(settings.qdrant_url, settings.qdrant_collection, settings.embed_dim)
+        purged = store.purge_doc(doc_id)
+    except Exception as exc:
+        logger.warning("Document purge failed for %s: %s", doc_id, exc)
+        raise AppError(
+            status_code=503,
+            code="qdrant_unavailable",
+            message="Knowledge store is currently unavailable. Please retry shortly.",
+        ) from exc
     return PurgeResponse(purged=purged)

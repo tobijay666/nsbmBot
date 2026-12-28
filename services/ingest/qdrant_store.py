@@ -13,7 +13,7 @@ class QdrantKnowledgeStore:
         # Docker / remote Qdrant:
         # self._client = QdrantClient(url=qdrant_url, timeout=10.0, check_compatibility=False)
         if qdrant_url.startswith(("http://", "https://")):
-            self._client = QdrantClient(url=qdrant_url, timeout=10.0, check_compatibility=False)
+            self._client = QdrantClient(url=qdrant_url, timeout=10, check_compatibility=False)
         else:
             self._client = QdrantClient(path=qdrant_url)
         self._collection = collection_name
@@ -91,6 +91,27 @@ class QdrantKnowledgeStore:
                 )
             ),
         )
+        # Also retire stale trailing chunks on same-version re-ingests (e.g. shortened docs)
+        current_chunk_ids = [chunk.chunk_id for chunk in chunks]
+        if current_chunk_ids:
+            self._client.set_payload(
+                collection_name=self._collection,
+                payload={"is_current": False},
+                points=qm.FilterSelector(
+                    filter=qm.Filter(
+                        must=[
+                            qm.FieldCondition(key="doc_id", match=qm.MatchValue(value=doc_id)),
+                            qm.FieldCondition(key="version", match=qm.MatchValue(value=version)),
+                        ],
+                        must_not=[
+                            qm.FieldCondition(
+                                key="chunk_id",
+                                match=qm.MatchAny(any=current_chunk_ids),
+                            ),
+                        ],
+                    )
+                ),
+            )
         return len(points)
 
     def purge_doc(self, doc_id: str) -> int:

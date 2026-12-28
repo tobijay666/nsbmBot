@@ -5,7 +5,9 @@ import uuid
 
 from fastapi import APIRouter, Request
 
+from services.api.deps import AppContainer
 from services.api.obs.metrics import CHAT_LATENCY
+from services.api.ratelimit import get_client_ip
 from shared.errors import AppError
 from shared.schemas import ChatRequest, ChatResponse
 
@@ -14,8 +16,8 @@ router = APIRouter(prefix="/v1", tags=["chat"])
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(body: ChatRequest, request: Request) -> ChatResponse:
-    container = request.app.state.container
-    client_ip = request.client.host if request.client else "unknown"
+    container: AppContainer = request.app.state.container
+    client_ip = get_client_ip(request)
     allowed, retry_after = container.rate_limiter.check(client_ip)
     if not allowed:
         raise AppError(

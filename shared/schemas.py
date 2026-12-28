@@ -1,6 +1,6 @@
 """Authoritative Pydantic v2 request/response contracts (v1)."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -86,8 +86,8 @@ class IngestJob(BaseModel):
     docs_processed: int = 0
     chunks_upserted: int = 0
     error: str | None = None
-    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-    updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class PurgeResponse(BaseModel):
